@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package hello;
+
+import "google/api/annotations.proto";
+
+service HelloService {
+  rpc Echo (EchoRequest) returns (EchoResponse) {
+    option (google.api.http) = {
+      post: "/v1/echo"
+      body: "*"
+      additional_bindings {
+        get: "/v1/echo/{text}"
+      }
+    };
+  }
+}
+
+message EchoRequest {
+  string text = 1;
+}
+
+message EchoResponse {
+  string echoed = 1;
+}
+

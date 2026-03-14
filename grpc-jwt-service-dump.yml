@@ -1,0 +1,195 @@
+_format_version: "3.0"
+_info:
+  defaults: {}
+  select_tags:
+  - grpcjwtdemo
+consumers:
+- jwt_secrets:
+  - algorithm: HS256
+    key: demo-issuer
+    secret: SnJldkpsZ1hkdks1UnRxQWE2TjV3d29YZzdNTThwQmI=
+    tags:
+    - jwt-demo
+    - grpcjwtdemo
+  tags:
+  - jwt-demo
+  - grpcjwtdemo
+  username: demo-user
+- jwt_secrets:
+  - algorithm: RS256
+    key: demo-issuer2
+    rsa_public_key: |-
+      -----BEGIN PUBLIC KEY-----
+      MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzcpgUqYE/VbhKPR7lr23
+      4TU62bDz5k3Zy5M0w6OGid5UHr2iGvCdbQ2sC5iraPKUsQK0F8gpAbECfbRDclZx
+      qo/i+I2DyQJl/rfA74NxjYP1tvLc3pFuVTb1XH3bjZNP4AfNfwZ3UtBxs8+x6itB
+      Oa7cHKAK4IIZSlCjsQj/RymO/Pxwmgt3qOOjmZdVIDzTizuqFy5KXv4rI+kkePbY
+      FwJV+A4zLwNAHY3tWmK5y1WkzwtiqDIsYJyeHdaKC6Ct+CdA+MDq0ZhgOvK6AdnM
+      esoB4h1n1dicPm3OayIx0bwHu318MLd4liUnJD3kQcibaQv6GIIe40sBgoGkszlf
+      TwIDAQAB
+      -----END PUBLIC KEY-----
+    secret: Gd1nvrZMNFfRevWpUzniJJfM66m1aIMW
+    tags:
+    - jwt-demo
+    - grpcjwtdemo
+  tags:
+  - jwt-demo
+  - grpcjwtdemo
+  username: demo-user2
+- jwt_secrets:
+  - algorithm: HS256
+    key: demo-user2
+    secret: JrevJlgXdvK5RtqAa6N5wwoXg7MM8pBb
+    tags:
+    - jwt-demo
+    - grpcjwtdemo
+  tags:
+  - jwt-demo
+  - grpcjwtdemo
+  username: test-consumer
+services:
+- connect_timeout: 60000
+  enabled: true
+  host: 10.100.30.14
+  name: grpc-jwt-demo-service
+  plugins:
+  - config:
+      proto: /usr/local/kong/demo-hello-gateway.proto
+    enabled: true
+    name: grpc-gateway
+    protocols:
+    - grpc
+    - grpcs
+    - http
+    - https
+    tags:
+    - grpcjwtdemo
+  - config:
+      anonymous: null
+      claims_to_verify: null
+      cookie_names: []
+      header_names:
+      - authorization
+      key_claim_name: iss
+      maximum_expiration: 0
+      realm: null
+      run_on_preflight: true
+      secret_is_base64: false
+      uri_param_names:
+      - jwt
+    enabled: true
+    name: jwt
+    protocols:
+    - grpc
+    - grpcs
+    - http
+    - https
+    tags:
+    - grpcjwtdemo
+  - config:
+      access:
+      - |
+        -- Decode JWT payload safely
+        local function b64url_decode(input)
+          input = input:gsub("-", "+"):gsub("_", "/")
+          local pad = #input % 4
+          if pad == 2 then
+            input = input .. "=="
+          elseif pad == 3 then
+            input = input .. "="
+          end
+          return ngx.decode_base64(input)
+        end
+
+        local function safe_decode_payload(token)
+          if not token then return nil, "no token" end
+          token = token:gsub("^%s*[Bb]earer%s+", "")
+
+          local parts = {}
+          for part in string.gmatch(token, "([^.]+)") do
+            table.insert(parts, part)
+          end
+
+          if #parts < 2 then return nil, "invalid token format" end
+          return b64url_decode(parts[2])
+        end
+
+        -- helper to extract claim value from raw JSON string
+        local function extract_claim(payload_json, claim)
+          -- match "claim":"value" (string claims)
+          local value = payload_json:match('"' .. claim .. '":"([^"]+)"')
+          if not value then
+            -- match "claim":true/false/123 (non-string claims)
+            value = payload_json:match('"' .. claim .. '":([%w%.%-]+)')
+          end
+          return value
+        end
+
+        -- helper to escape quotes
+        local function escape_str(s)
+          return s and s:gsub('"', '\\"') or ""
+        end
+
+        -- Main
+        local header = kong.request.get_header("authorization")
+        local payload_json = safe_decode_payload(header)
+
+        if payload_json then
+          local inject_claims = { "iss", "sub", "email", "name", "admin" }
+
+          -- 1) Still set headers for debugging
+          for _, claim in ipairs(inject_claims) do
+            local v = extract_claim(payload_json, claim)
+            if v then
+              kong.service.request.set_header("x-jwt-claim-" .. claim, v)
+            end
+          end
+          kong.service.request.set_header("x-jwt-payload", payload_json)
+
+          -- 2) Collapse claims into one "text" field for gRPC
+          local body_json = '{"text":"' .. escape_str(payload_json) .. '"}'
+
+          kong.service.request.set_raw_body(body_json)
+          kong.service.request.set_header("content-type", "application/json")
+        end
+      body_filter: []
+      certificate: []
+      header_filter: []
+      log: []
+      rewrite: []
+      ws_client_frame: []
+      ws_close: []
+      ws_handshake: []
+      ws_upstream_frame: []
+    enabled: true
+    name: pre-function
+    protocols:
+    - grpc
+    - grpcs
+    - http
+    - https
+    tags:
+    - grpcjwtdemo
+  port: 50051
+  protocol: grpc
+  read_timeout: 60000
+  retries: 5
+  routes:
+  - https_redirect_status_code: 426
+    name: grpc-jwt-rt
+    path_handling: v0
+    paths:
+    - /v1/echo
+    preserve_host: false
+    protocols:
+    - http
+    - https
+    regex_priority: 0
+    request_buffering: true
+    response_buffering: true
+    strip_path: false
+    tags:
+    - grpcjwtdemo
+  tags:
+  - grpcjwtdemo
+  write_timeout: 60000
